@@ -1,6 +1,7 @@
 import {test,before,after} from "node:test";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import http from "node:http";
 const port=43871,base="http://127.0.0.1:"+port;
 let child,session="";
 before(async()=>{
@@ -18,8 +19,8 @@ test("session endpoint returns a per-process session token",async()=>{
   assert.ok(typeof session==="string"&&session.length>10);
 });
 test("host header is validated",async()=>{
-  const r=await fetch(base+"/api/session",{headers:{Host:"attacker.example"}});
-  assert.equal(r.status,403);
+  const status=await new Promise((resolve,reject)=>{const req=http.request({hostname:"127.0.0.1",port,path:"/api/session",headers:{Host:"attacker.example"}},res=>{res.resume();resolve(res.statusCode)});req.on("error",reject);req.end()});
+  assert.equal(status,403);
 });
 test("POST without session token is rejected",async()=>{
   const r=await fetch(base+"/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"hello",provider:"codex"})});
