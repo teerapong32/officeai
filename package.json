@@ -4,6 +4,12 @@
   "private": true,
   "description": "Local-first personal AI office",
   "type": "module",
-  "scripts": { "start": "node server.js", "check": "node --check server.js && node --check public/app.js" },
-  "engines": { "node": ">=22" }
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check public/app.js && node --check test/server.test.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }
