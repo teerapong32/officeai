@@ -1,26 +1,46 @@
 # OfficeAI
 
-Personal AI office for Linux — an isometric workspace for writing, research, content creation, data analysis, and software development.
+**OfficeAI** คือสำนักงาน AI ส่วนตัวสำหรับ Linux มีหน้าจอออฟฟิศจิ๋วแบบ isometric และผู้ช่วยแยกบทบาทสำหรับงานเอกสาร คอนเทนต์ วิเคราะห์ข้อมูล และพัฒนาโปรแกรม
 
-## Principles
-- Local-first: the desktop app and its bridge listen only on 127.0.0.1.
-- Existing accounts first: detect installed AI CLIs; never silently switch to paid API billing.
-- Honest status: demo data is labeled; a provider is only marked ready after an executable is detected.
-- Safe execution: no shell interpolation, bounded prompts, explicit user confirmation for file access, and cancellable jobs.
-- Thai-first interface.
+## สถานะรุ่นนี้ (MVP scaffold)
+- หน้าจอภาษาไทยพร้อมออฟฟิศจิ๋วและตัวละครผู้ช่วย 3 บทบาท
+- หน้าแสดงทีมและตรวจพบโปรแกรม Codex CLI / Gemini CLI จาก PATH
+- Local web server ฟังเฉพาะ `127.0.0.1`
+- ยังไม่มี adapter สำหรับส่งงานจริงไปยัง AI; ปุ่มมอบหมายงานจะแจ้งตรง ๆ ว่าตัวเชื่อมยังพัฒนาไม่เสร็จ
+- ยังไม่มีการแก้ไขไฟล์ของผู้ใช้, multi-agent orchestration, task cancellation หรือ persistent task history
+- Antigravity และ OpenRouter แสดงเป็นสถานะต้องตั้งค่า/ตรวจสอบ ไม่อ้างว่าเชื่อมต่อแล้ว
 
-## Current status
-Initial scaffold. The visual office and local provider detection are implemented as an MVP. Provider execution adapters and real end-to-end tests are the next milestone. Antigravity desktop availability and account-backed automation must be verified on the user's machine; it is not assumed to expose a supported CLI.
+## หลักการ
+- เริ่มจากบัญชี AI ที่ผู้ใช้มีอยู่แล้ว ไม่ขอ API key และไม่เปิดการเรียกเก็บเงิน API อัตโนมัติ
+- ตรวจพบ CLI ไม่ได้แปลว่าลงชื่อเข้าใช้แล้วหรือพร้อมทำงาน ต้องทดสอบ end-to-end ก่อน
+- ไม่อ่าน cookie, password, token หรือประวัติแชทของแอปอื่น
+- ไม่เปิด local bridge สู่อินเทอร์เน็ตสาธารณะ
 
-## Requirements
+## ความต้องการ
 - Linux
-- Node.js 22+
+- Node.js 22 หรือใหม่กว่า
 
-## Run
+## เริ่มใช้งาน
 ```bash
 npm install
 npm start
 ```
-Open http://127.0.0.1:4173
+จากนั้นเปิด http://127.0.0.1:4173
 
-The app is local-only. Do not expose the bridge to the public internet.
+ตรวจไวยากรณ์ไฟล์:
+```bash
+npm run check
+```
+
+## ผู้ช่วยที่รองรับในขั้นตรวจหา
+- **Codex CLI**: ต้องติดตั้งและลงชื่อเข้าใช้ด้วยบัญชี ChatGPT ของเจ้าของเครื่องด้วยตนเอง
+- **Gemini CLI**: ต้องติดตั้งและลงชื่อเข้าใช้ด้วยบัญชี Google ของเจ้าของเครื่องด้วยตนเอง
+- **Antigravity**: ใช้แอปเดสก์ท็อปตามปกติ จนกว่าจะยืนยันช่องทาง CLI/API ที่รองรับ
+- **OpenRouter**: เป็น API แยกซึ่งอาจคิดค่าบริการ ไม่เปิดใช้หรือส่งคำขอโดยอัตโนมัติ
+
+## Roadmap
+1. ทดสอบ provider CLI จริงทีละตัวและสร้าง adapter ที่ใช้บัญชีเดิม
+2. เพิ่มคิวงาน, ยกเลิกงาน, timeout และบันทึกประวัติ
+3. เพิ่มสิทธิ์เลือกโฟลเดอร์งานและขออนุมัติก่อนอ่าน/เขียนไฟล์
+4. เพิ่มส่งงานต่อระหว่างผู้ช่วยโดยส่งเฉพาะผลลัพธ์ที่สำเร็จ
+5. ทดสอบ end-to-end บน Linux ทั้งกรณีสำเร็จ, ไม่ได้ login, timeout และยกเลิก
