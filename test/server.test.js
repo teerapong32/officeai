@@ -26,11 +26,11 @@ test("POST without session token is rejected",async()=>{
   const r=await fetch(base+"/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"hello",provider:"codex"})});
   assert.equal(r.status,403);
 });
-test("unsupported providers cannot execute jobs",async()=>{
+test("unconfigured OpenRouter cannot execute jobs",async()=>{
   const r=await fetch(base+"/api/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-OfficeAI-Session":session},body:JSON.stringify({prompt:"hello",provider:"openrouter"})});
-  assert.equal(r.status,400);
+  assert.equal(r.status,409);
 });
-test("provider inventory keeps unsupported paid/API connectors disabled",async()=>{
+test("API settings reveal only masked key state and reject invalid keys",async()=>{\n  const read=await fetch(base+"/api/settings");assert.equal(read.status,200);const data=await read.json();assert.equal(data.openrouter.configured,false);assert.equal(data.openrouter.masked,"");\n  const bad=await fetch(base+"/api/settings",{method:"POST",headers:{"Content-Type":"application/json","X-OfficeAI-Session":session},body:JSON.stringify({apiKey:"not-a-real-key",model:"openai/gpt-4o-mini"})});assert.equal(bad.status,400);\n});\n\ntest("provider inventory keeps unsupported connectors disabled",async()=>{
   const r=await fetch(base+"/api/providers");assert.equal(r.status,200);
   const {providers}=await r.json();
   assert.equal(providers.find(p=>p.id==="openrouter").status,"needs_setup");
