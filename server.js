@@ -7,7 +7,7 @@ import {homedir} from "node:os";
 import {fileURLToPath} from "node:url";
 import {randomUUID,timingSafeEqual} from "node:crypto";
 const ROOT=dirname(fileURLToPath(import.meta.url)),PUBLIC=join(ROOT,"public"),DATA=join(ROOT,".data"),HISTORY=join(DATA,"history.json");
-const HOST="127.0.0.1",PORT=Number(process.env.PORT||4173),SESSION=randomUUID(),MAX_BODY=65536,MAX_PROMPT=12000,TIMEOUT=300000;
+const HOST="127.0.0.1",PORT=Number(process.env.PORT||4173),SESSION=randomUUID(),MAX_BODY=65536,MAX_PROMPT=12000,TIMEOUT=300000;\nconst ALLOWED_ORIGINS=new Set((process.env.OFFICEAI_ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean));
 const jobs=new Map();let active=null;
 const INFO={
  codex:{id:"codex",name:"ChatGPT / Codex",hint:"Codex CLI ที่เข้าสู่ระบบด้วยบัญชี ChatGPT เท่านั้น"},
@@ -49,7 +49,7 @@ if(j.cancelRequested){j.status="cancelled";j.finishedAt=Date.now();active=null;a
 if(j.cancelRequested)j.status="cancelled";else if(r.timedOut){j.status="error";j.error="หมดเวลา 5 นาทีและหยุดการทำงานแล้ว"}else if(r.code!==0){const detail=(r.stderr||r.stdout||r.error||"").trim();j.status=/auth|login|sign.?in|credential|unauthorized/i.test(detail)?"needs_setup":"error";j.error=detail.slice(-2500)||"AI ทำงานไม่สำเร็จ"}else{let answer;if(j.provider==="codex")answer=codexText(r.stdout);else{try{const x=JSON.parse(r.stdout);answer=x.response||x.result||x.message||""}catch{answer=r.stdout.trim()}}j.answer=String(answer||"").trim();j.status=j.answer?"done":"error";if(!j.answer)j.error="AI ไม่ได้ส่งคำตอบกลับมา"}
 j.finishedAt=Date.now();j.updatedAt=Date.now();active=null;await save()}
 async function recover(){try{const old=JSON.parse(await readFile(HISTORY,"utf8"));for(const j of old.slice(0,100)){if(["queued","running"].includes(j.status)){j.status="error";j.error="OfficeAI ปิดระหว่างทำงาน งานไม่ได้ทำงานต่ออัตโนมัติ";j.finishedAt=Date.now()}jobs.set(j.id,j)}await save()}catch{}}
-const server=http.createServer(async(req,res)=>{const h=req.headers.host;if(h!==HOST+":"+PORT&&h!=="localhost:"+PORT)return send(res,403,{error:"Host ไม่ได้รับอนุญาต"});const o=req.headers.origin;if(o&&o!=="http://"+HOST+":"+PORT&&o!=="http://localhost:"+PORT)return send(res,403,{error:"Origin ไม่ได้รับอนุญาต"});const u=new URL(req.url,"http://"+HOST+":"+PORT);try{
+const server=http.createServer(async(req,res)=>{const h=req.headers.host;if(h!==HOST+":"+PORT&&h!=="localhost:"+PORT)return send(res,403,{error:"Host ไม่ได้รับอนุญาต"});const o=req.headers.origin;const localOrigins=new Set(["http://"+HOST+":"+PORT,"http://localhost:"+PORT]);if(o&&!localOrigins.has(o)&&!ALLOWED_ORIGINS.has(o))return send(res,403,{error:"Origin ไม่ได้รับอนุญาต"});if(o){res.setHeader("Access-Control-Allow-Origin",o);res.setHeader("Vary","Origin");res.setHeader("Access-Control-Allow-Methods","GET, POST, OPTIONS");res.setHeader("Access-Control-Allow-Headers","Content-Type, X-OfficeAI-Session");res.setHeader("Access-Control-Max-Age","600");}if(req.method==="OPTIONS"){res.writeHead(204,{"Cache-Control":"no-store"});return res.end()}const u=new URL(req.url,"http://"+HOST+":"+PORT);try{
 if(u.pathname.startsWith("/api/")&&req.method==="POST"&&!equal(req.headers["x-officeai-session"],SESSION))return send(res,403,{error:"session ไม่ถูกต้อง กรุณารีเฟรช"});
 if(u.pathname==="/api/session")return send(res,200,{session:SESSION});
 if(u.pathname==="/api/providers")return send(res,200,{providers:await providers()});
