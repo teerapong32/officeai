@@ -1,0 +1,37 @@
+import {test,before,after} from "node:test";
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+const port=43871,base="http://127.0.0.1:"+port;
+let child,session="";
+before(async()=>{
+  child=spawn(process.execPath,["server.js"],{cwd:process.cwd(),env:{...process.env,PORT:String(port)},stdio:["ignore","pipe","pipe"]});
+  let ready=false;
+  for(let i=0;i<60;i++){
+    if(child.exitCode!==null)throw Error("OfficeAI server exited before starting");
+    try{const r=await fetch(base+"/api/session");if(r.ok){const d=await r.json();session=d.session;ready=true;break}}catch{}
+    await new Promise(r=>setTimeout(r,150));
+  }
+  assert.equal(ready,true,"server should start on loopback");
+});
+after(()=>{if(child&&!child.killed)child.kill("SIGTERM")});
+test("session endpoint returns a per-process session token",async()=>{
+  assert.ok(typeof session==="string"&&session.length>10);
+});
+test("host header is validated",async()=>{
+  const r=await fetch(base+"/api/session",{headers:{Host:"attacker.example"}});
+  assert.equal(r.status,403);
+});
+test("POST without session token is rejected",async()=>{
+  const r=await fetch(base+"/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:"hello",provider:"codex"})});
+  assert.equal(r.status,403);
+});
+test("unsupported providers cannot execute jobs",async()=>{
+  const r=await fetch(base+"/api/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-OfficeAI-Session":session},body:JSON.stringify({prompt:"hello",provider:"openrouter"})});
+  assert.equal(r.status,400);
+});
+test("provider inventory keeps unsupported paid/API connectors disabled",async()=>{
+  const r=await fetch(base+"/api/providers");assert.equal(r.status,200);
+  const {providers}=await r.json();
+  assert.equal(providers.find(p=>p.id==="openrouter").status,"needs_setup");
+  assert.equal(providers.find(p=>p.id==="antigravity").status,"needs_setup");
+});
