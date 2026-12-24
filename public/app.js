@@ -1,57 +1,34 @@
-const $ = (s) => document.querySelector(s);
-const state = { session:"", providers:[], history:[], tasks:[], activeView:"office" };
-const agents = {
-  writer:{ name:"มะลิ", role:"นักเขียนและนักสร้างคอนเทนต์", emoji:"🐱", tasks:"เขียนเอกสาร อีเมล บทความ แคปชัน และวางแผนคอนเทนต์", provider:"codex" },
-  dev:{ name:"โค้ดดี้", role:"ผู้ช่วยนักพัฒนา", emoji:"🤖", tasks:"ช่วยเขียนโปรแกรม อธิบายโค้ด ตรวจข้อผิดพลาด และออกแบบระบบ", provider:"codex" },
-  analyst:{ name:"ฟูจิ", role:"นักวิเคราะห์ข้อมูล", emoji:"🦊", tasks:"สรุปข้อมูล วิเคราะห์ตาราง สร้างรายงาน และช่วยตัดสินใจ", provider:"gemini" }
+const $=s=>document.querySelector(s);
+const state={session:"",providers:[],jobs:[],view:"office",poll:null};
+const agents={
+ writer:{name:"มะลิ",role:"นักเขียนและนักสร้างคอนเทนต์",emoji:"🐱",provider:"codex",description:"เขียนเอกสาร อีเมล บทความ แคปชัน และวางแผนคอนเทนต์"},
+ dev:{name:"โค้ดดี้",role:"ผู้ช่วยนักพัฒนา",emoji:"🤖",provider:"codex",description:"ช่วยเขียนโปรแกรม อธิบายโค้ด ตรวจข้อผิดพลาด และออกแบบระบบ"},
+ analyst:{name:"ฟูจิ",role:"นักวิเคราะห์ข้อมูล",emoji:"🦊",provider:"gemini",description:"สรุปข้อมูล วิเคราะห์ตาราง สร้างรายงาน และช่วยตัดสินใจ"}
 };
-const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function api(path, options={}) {
-  const headers={...(options.headers||{})};
-  if(options.method==="POST"){headers["Content-Type"]="application/json";headers["X-OfficeAI-Session"]=state.session;}
-  const response=await fetch(path,{...options,headers});
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error||"เกิดข้อผิดพลาด");
-  return data;
-}
-function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2800);}
-function setView(view){
-  state.activeView=view;
-  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("hidden",v.id!==`view-${view}`));
-  document.querySelectorAll(".nav").forEach(v=>v.classList.toggle("active",v.dataset.view===view));
-  const titles={office:"สวัสดี ยินดีต้อนรับกลับมา 👋",team:"ทีมผู้ช่วย AI",tasks:"งานทั้งหมด",history:"ประวัติการทำงาน"};
-  $("#page-title").textContent=titles[view]||titles.office;
-  if(view==="team")renderProviders();if(view==="tasks")renderTasks();if(view==="history")renderHistory();
-}
-document.querySelectorAll("[data-view]").forEach(el=>el.addEventListener("click",()=>setView(el.dataset.view)));
-document.querySelectorAll("[data-agent]").forEach(el=>el.addEventListener("click",()=>showAgent(el.dataset.agent)));
-function showAgent(id){
-  const a=agents[id];if(!a)return;const p=state.providers.find(x=>x.id===a.provider);
-  $("#agent-detail").innerHTML=`<div style="font-size:38px;margin-top:12px">${esc(a.emoji)}</div><h2>${esc(a.name)}</h2><p style="color:#87948b;font-size:12px">${esc(a.role)}</p><p style="font-size:12px;line-height:1.8">${esc(a.tasks)}</p><div class="info-box">ตัวเชื่อมที่แนะนำ: ${esc(p?.name||a.provider)}<br>สถานะ: ${esc(p?.installed?"พบโปรแกรมบนเครื่อง":"ยังไม่ยืนยันว่าพร้อมใช้งาน")}<br><br>OfficeAI จะไม่อ้างว่าผู้ช่วยกำลังทำงาน จนกว่าจะทดสอบการเชื่อมต่อจริงสำเร็จ</div><button class="primary" id="use-agent" style="margin-top:15px">เลือกผู้ช่วยนี้</button>`;
-  $("#agent-dialog").showModal();$("#use-agent").addEventListener("click",()=>{$("#provider").value=a.provider;$("#agent-dialog").close();$("#prompt").focus();});
-}
-$("#close-dialog").addEventListener("click",()=>$("#agent-dialog").close());
-async function checkProviders(){
-  $("#refresh-providers").textContent="กำลังตรวจสอบ…";
-  try{const result=await api("/api/providers");state.providers=result.providers;renderProviders();updateAgentStatuses();}
-  catch(e){toast(e.message);}finally{$("#refresh-providers").textContent="↻ ตรวจสอบอีกครั้ง";}
-}
-function renderProviders(){
-  const root=$("#provider-list");if(!root)return;
-  if(!state.providers.length){root.innerHTML='<div class="empty-state">กำลังตรวจสอบโปรแกรมบนเครื่อง…</div>';return;}
-  root.innerHTML=state.providers.map(p=>`<div class="provider-row"><div><b>${esc(p.name)}</b><small>${esc(p.hint)}${p.version?" · "+esc(p.version):""}</small></div><span class="pill ${p.installed?"ok":""}">${p.status==="detected"?"พบโปรแกรม":p.status==="needs_setup"?"ต้องตั้งค่า":"ไม่พบโปรแกรม"}</span></div>`).join("");
-}
-function updateAgentStatuses(){const codex=state.providers.find(p=>p.id==="codex");$("#status-writer").textContent=codex?.installed?"พบ Codex CLI · ยังไม่ทดสอบงาน":"ยังไม่เชื่อมต่อ";}
-function renderTasks(){const root=$("#task-list");root.innerHTML=state.tasks.length?state.tasks.map(t=>`<div class="provider-row"><div><b>${esc(t.prompt.slice(0,90))}</b><small>${esc(t.provider)} · ${esc(t.time)}</small></div><span class="pill">${esc(t.status)}</span></div>`).join(""):'<div class="empty-state">ยังไม่มีงานที่ส่งให้ผู้ช่วย</div>';}
-function renderHistory(){$("#history-list").innerHTML=state.history.length?state.history.map(h=>`<div class="provider-row"><div><b>${esc(h.prompt||"งาน")}</b><small>${esc(h.time||"")}</small></div></div>`).join(""):'<div class="empty-state">ยังไม่มีประวัติ</div>';}
-$("#send-task").addEventListener("click",async()=>{
-  const prompt=$("#prompt").value.trim(),provider=$("#provider").value;
-  if(!prompt){toast("พิมพ์รายละเอียดงานก่อนนะ");return;}
-  const p=state.providers.find(x=>x.id===provider);
-  if(!p?.installed){toast("ผู้ช่วยนี้ยังไม่พร้อมใช้งานบนเครื่อง — ดูสถานะในทีมผู้ช่วย AI");setView("team");return;}
-  try{await api("/api/jobs",{method:"POST",body:JSON.stringify({prompt,provider})});}
-  catch(e){toast(e.message);}
-});
+const statusText={queued:"รอคิว",running:"กำลังทำงาน",done:"เสร็จแล้ว",needs_setup:"ต้องเข้าสู่ระบบ",error:"เกิดข้อผิดพลาด",cancelled:"ยกเลิกแล้ว",offline:"ไม่พบโปรแกรม"};
+function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
+function toast(t){const n=$("#toast");n.textContent=t;n.classList.add("show");setTimeout(()=>n.classList.remove("show"),3000)}
+async function api(path,options={}){const headers={...(options.headers||{})};if(options.method==="POST"){headers["Content-Type"]="application/json";headers["X-OfficeAI-Session"]=state.session}const r=await fetch(path,{...options,headers});const d=await r.json();if(!r.ok)throw Error(d.error||"เกิดข้อผิดพลาด");return d}
+function view(name){state.view=name;document.querySelectorAll(".view").forEach(x=>x.classList.toggle("hidden",x.id!=="view-"+name));document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));const titles={office:"ยินดีต้อนรับสู่ออฟฟิศของคุณ 👋",team:"ทีมผู้ช่วย AI",tasks:"งานทั้งหมด",history:"ประวัติการทำงาน"};$("#page-title").textContent=titles[name]||titles.office;if(name==="team")renderProviders();if(name==="tasks")renderJobs("#task-list");if(name==="history")renderJobs("#history-list")}
+document.querySelectorAll("[data-view]").forEach(n=>n.addEventListener("click",()=>view(n.dataset.view)));
+function provider(id){return state.providers.find(p=>p.id===id)}
+function updateConnection(){const ready=state.providers.filter(p=>p.status==="ready").length;$("#connection-label").textContent=ready?ready+" ตัวเชื่อมพร้อมใช้งาน":"ยังไม่มีตัวเชื่อมที่พร้อม";const id=$("#provider").value,p=provider(id);$("#provider-hint").textContent=$("#demo-mode").checked?"โหมด Demo ไม่เรียก AI จริง":p?.detail||"กำลังตรวจสอบ...";$("#send-task").disabled=!$("#demo-mode").checked&&p?.status!=="ready"}
+function renderProviders(){const root=$("#provider-list");root.replaceChildren();if(!state.providers.length){root.append(el("div","empty-state","ยังไม่ได้ตรวจสอบตัวเชื่อม"));return}for(const p of state.providers){const row=el("div","provider-row"),left=el("div"),name=el("b","",p.name),desc=el("small","",p.detail||p.hint),pill=el("span","pill "+(p.status==="ready"?"ok":""),p.status==="ready"?"พร้อมใช้งาน":p.status==="offline"?"ไม่พบโปรแกรม": "ต้องตั้งค่า");left.append(name,desc);row.append(left,pill);root.append(row)}}
+function setPet(agent,status){const pet=document.querySelector('[data-agent="'+agent+'"].pet');if(!pet)return;pet.classList.toggle("working",status==="running"||status==="queued");pet.classList.toggle("celebrate",status==="done");}
+function agentForJob(j){return j.provider==="gemini"?"analyst":j.prompt.toLowerCase().includes("โค้ด")||j.prompt.toLowerCase().includes("โปรแกรม")||j.prompt.toLowerCase().includes("code")?"dev":"writer"}
+function statusBadge(status){return el("span","pill "+(status==="done"?"ok":""),statusText[status]||status)}
+function renderJobs(selector){const root=$(selector);if(!root)return;root.replaceChildren();if(!state.jobs.length){root.append(el("div","empty-state","ยังไม่มีงานในรายการ"));return}for(const j of state.jobs){const card=el("button","job-card"),main=el("span","job-main"),title=el("b","",j.prompt),meta=el("small","",(j.provider==="codex"?"ChatGPT / Codex":"Google Gemini")+" · "+new Date(j.createdAt).toLocaleString("th-TH"));main.append(title,meta);card.append(main,statusBadge(j.status));card.addEventListener("click",()=>showJob(j.id));root.append(card)}}
+async function refreshJobs(){try{const d=await api("/api/jobs");state.jobs=d.jobs||[];renderJobs("#task-list");renderJobs("#history-list");for(const j of state.jobs)setPet(agentForJob(j),j.status)}catch(e){toast(e.message)}}
+function showJob(id){const j=state.jobs.find(x=>x.id===id);if(!j)return;const root=$("#detail-content");root.replaceChildren();root.append(el("div","detail-emoji",agents[agentForJob(j)].emoji),el("h2","",agents[agentForJob(j)].name),el("p","detail-muted",statusText[j.status]||j.status),el("h3","","โจทย์ที่มอบหมาย"),el("p","detail-prompt",j.prompt));if(j.answer){root.append(el("h3","","คำตอบจาก AI"));const pre=el("pre","answer",j.answer);root.append(pre);const actions=el("div","detail-actions"),copy=el("button","outline","คัดลอกคำตอบ"),download=el("button","outline","บันทึกเป็นไฟล์ .txt");copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(j.answer);toast("คัดลอกคำตอบแล้ว")}catch{toast("เบราว์เซอร์ไม่อนุญาตให้คัดลอก")}});download.addEventListener("click",()=>{const a=document.createElement("a"),url=URL.createObjectURL(new Blob([j.answer],{type:"text/plain;charset=utf-8"}));a.href=url;a.download="officeai-answer-"+j.id.slice(0,8)+".txt";a.click();URL.revokeObjectURL(url)});actions.append(copy,download);root.append(actions)}if(j.error)root.append(el("div","info-box",j.error));if(["queued","running"].includes(j.status)){const stop=el("button","danger","หยุดงาน");stop.addEventListener("click",async()=>{try{await api("/api/jobs/"+j.id+"/cancel",{method:"POST"});toast("ส่งคำขอหยุดงานแล้ว");await refreshJobs()}catch(e){toast(e.message)}});root.append(stop)}$("#detail-dialog").showModal()}
+function showAgent(id){const a=agents[id];if(!a)return;const recent=state.jobs.find(j=>agentForJob(j)===id);const root=$("#detail-content");root.replaceChildren();root.append(el("div","detail-emoji",a.emoji),el("h2","",a.name),el("p","detail-muted",a.role),el("p","",a.description));const p=provider(a.provider);root.append(el("div","info-box","ตัวเชื่อม: "+(p?.name||a.provider)+" · "+(p?.detail||"กำลังตรวจสอบ")));if(recent){const b=el("button","outline","เปิดงานล่าสุด");b.addEventListener("click",()=>showJob(recent.id));root.append(b)}const use=el("button","primary","เลือกผู้ช่วยนี้");use.addEventListener("click",()=>{$("#provider").value=a.provider;updateConnection();$("#detail-dialog").close();$("#prompt").focus()});root.append(use);$("#detail-dialog").showModal()}
+document.querySelectorAll("[data-agent]").forEach(n=>n.addEventListener("click",()=>showAgent(n.dataset.agent)));
+$("#close-dialog").addEventListener("click",()=>$("#detail-dialog").close());
+async function checkProviders(){const b=$("#refresh-providers");if(b)b.textContent="กำลังตรวจสอบ…";try{const d=await api("/api/providers");state.providers=d.providers||[];renderProviders();for(const [id,a] of Object.entries(agents)){const p=provider(a.provider),n=$("#status-"+id);if(n)n.textContent=p?.status==="ready"?"พร้อมใช้งาน":p?.status==="offline"?"ไม่พบ CLI":"ต้องตั้งค่า"}updateConnection()}catch(e){toast("ตรวจสอบตัวเชื่อมไม่สำเร็จ: "+e.message)}finally{if(b)b.textContent="↻ ตรวจสอบอีกครั้ง"}}
 $("#refresh-providers").addEventListener("click",checkProviders);
+$("#provider").addEventListener("change",updateConnection);
+$("#demo-mode").addEventListener("change",updateConnection);
+$("#allow-writes").addEventListener("change",()=>{$("#workspace-wrap").classList.toggle("hidden",!$("#allow-writes").checked);if(!$("#allow-writes").checked)$("#confirm-write").checked=false});
+function demoJob(prompt,provider){const id="demo-"+Date.now(),j={id,provider,prompt,status:"done",createdAt:Date.now(),answer:"[คำตอบตัวอย่างในโหมด Demo — ไม่ได้เรียก AI จริง]\n\nได้รับโจทย์แล้ว: "+prompt+"\n\nตัวอย่างแนวทาง:\n1. แบ่งงานออกเป็นขั้นตอน\n2. ตรวจสอบข้อมูลและข้อกำหนด\n3. จัดทำผลลัพธ์และตรวจทานก่อนส่งมอบ\n\nเมื่อเชื่อมต่อ CLI ที่เข้าสู่ระบบด้วยบัญชีเดิมแล้ว จึงปิด Demo และส่งงานจริงได้"};state.jobs.unshift(j);renderJobs("#task-list");renderJobs("#history-list");showJob(id)}
+$("#send-task").addEventListener("click",async()=>{const prompt=$("#prompt").value.trim(),p=$("#provider").value,demo=$("#demo-mode").checked;if(!prompt){toast("พิมพ์รายละเอียดงานก่อน");return}if(demo){demoJob(prompt,p);return}const selected=provider(p);if(selected?.status!=="ready"){toast(selected?.detail||"ผู้ช่วยยังไม่พร้อม");return}const allowWrites=$("#allow-writes").checked,workspacePath=$("#workspace-path").value.trim(),confirmWrite=$("#confirm-write").checked;if(allowWrites&&(!workspacePath||!confirmWrite)){toast("กรุณาระบุโฟลเดอร์และยืนยันสิทธิ์แก้ไขไฟล์");return}const button=$("#send-task");button.disabled=true;button.textContent="กำลังส่งงาน…";try{const d=await api("/api/jobs",{method:"POST",body:JSON.stringify({prompt,provider:p,allowWrites,workspacePath,confirmWrite})});$("#prompt").value="";await refreshJobs();view("tasks");showJob(d.job.id);toast("ส่งงานให้ผู้ช่วยแล้ว")}catch(e){toast(e.message)}finally{button.textContent="มอบหมายงาน ↗";updateConnection()}});
 $("#today").textContent=new Intl.DateTimeFormat("th-TH",{dateStyle:"long"}).format(new Date());
-(async()=>{try{const s=await api("/api/session");state.session=s.session;await checkProviders();const h=await api("/api/history");state.history=h.history||[];}catch(e){toast("เชื่อมต่อ Local OfficeAI ไม่สำเร็จ: "+e.message);}})();
+(async()=>{try{const s=await api("/api/session");state.session=s.session;await checkProviders();await refreshJobs();state.poll=setInterval(async()=>{if(state.session){await refreshJobs()}},1500)}catch(e){toast("เชื่อมต่อ OfficeAI ในเครื่องไม่ได้: "+e.message)}})();
