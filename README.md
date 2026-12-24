@@ -70,3 +70,42 @@ npm test
 - สถานะพร้อมใช้งานเป็นการตรวจ CLI/auth preflight; การยืนยันงานจริงเกิดเมื่อส่งงานและได้รับคำตอบจาก CLI สำเร็จ
 - Gemini CLI ใช้โหมด headless JSON พร้อม sandbox และ approval mode `default`; ถ้าคำสั่งต้องรอการอนุมัติแบบ interactive งานอาจหยุดด้วย timeout ได้ ให้ใช้ Codex สำหรับงานแก้ไขไฟล์
 - Demo ไม่ใช่คำตอบจาก AI จริง
+
+
+## Deploy หน้าเว็บบน Vercel (แยกจาก Local Bridge)
+
+OfficeAI ใช้สถาปัตยกรรม 2 ส่วนเพื่อไม่เปิดสิทธิ์สั่งงานเครื่อง Linux ให้เซิร์ฟเวอร์สาธารณะ:
+
+1. **Vercel** ให้บริการเฉพาะหน้าเว็บแบบ static จากโฟลเดอร์ `public/` โดยใช้ `vercel.json` ที่ root ของ repository
+2. **Local Bridge** คือ `server.js` ที่ทำงานบน Linux เครื่องที่ติดตั้งและ login Codex/Gemini CLI โดย bind เฉพาะ `127.0.0.1` เท่านั้น
+
+### ขั้นตอนตั้งค่า
+
+1. Import repository `teerapong32/officeai` เข้า Vercel และ Deploy ด้วย Root Directory เป็น root ของ repository (ไม่ใช่ `public`) ระบบจะใช้ Output Directory `public` ตาม `vercel.json`
+2. คัดลอกโดเมน Production ของ Vercel แบบเต็ม เช่น `https://ชื่อโปรเจกต์.vercel.app`
+3. บน Linux ให้ตั้งค่า environment variable `OFFICEAI_ALLOWED_ORIGINS` เป็นโดเมนจริงแบบตรงตัว (ถ้ามีหลายโดเมนให้คั่นด้วย comma) ก่อนเริ่ม Local Bridge เช่น:
+
+   ```bash
+   OFFICEAI_ALLOWED_ORIGINS="https://ชื่อโปรเจกต์.vercel.app" npm start
+   ```
+
+4. เปิด OfficeAI บนโดเมน Vercel แล้วใส่ `http://127.0.0.1:4173` ในช่อง Local Bridge จากนั้นกด **เชื่อมต่อเครื่อง**
+5. ตรวจสอบสถานะ Codex/Gemini ก่อนส่งงานจริง
+
+### ข้อจำกัดและความปลอดภัย
+
+- การเรียก AI จริงจะทำงานบน Linux เครื่องเดียวกับ Local Bridge และ CLI เท่านั้น หน้าเว็บ Vercel ไม่ได้รัน Codex/Gemini บน Vercel
+- ผู้ใช้ต้องเปิด Local Bridge ไว้บนเครื่อง Linux และเปิดหน้าเว็บใน browser บนเครื่องเดียวกัน การเปิดหน้า Vercel บนมือถือหรือคอมพิวเตอร์เครื่องอื่นจะไม่เชื่อมกับ `127.0.0.1` ของ Linux เครื่องนั้น
+- Local Bridge ยังคง bind เฉพาะ loopback และตรวจ Host, Origin, session token; CORS อนุญาตเฉพาะ origin ที่ระบุใน `OFFICEAI_ALLOWED_ORIGINS` เท่านั้น ห้ามใช้ wildcard หรือเปิดพอร์ตออกอินเทอร์เน็ต
+- หากเปลี่ยนโดเมน Vercel (รวม Preview Deployment) ต้องเพิ่ม origin นั้นอย่างชัดเจนใน allowlist แล้ว restart Local Bridge
+- ไม่ต้องใส่ API Key, secret หรือ token ของ AI ลงใน Vercel Environment Variables
+- HTTPS หน้าเว็บเรียก Local Bridge ผ่าน localhost; เบราว์เซอร์บางรุ่นอาจแสดงคำขออนุญาต Local Network ให้ผู้ใช้อนุญาต
+
+### ทดสอบก่อนใช้งาน
+
+```bash
+npm run check
+npm test
+```
+
+ต้องทดสอบการเชื่อมต่อจริงจาก browser บน Linux และส่งงาน Codex/Gemini จริงอีกครั้งหลัง Deploy; การผ่าน unit tests ไม่ได้ยืนยันการทำงานของ CLI หรือ browser บนทุกเครื่อง
