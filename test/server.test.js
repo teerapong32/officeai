@@ -5,7 +5,7 @@ import http from "node:http";
 const port=43871,base="http://127.0.0.1:"+port;
 let child,session="";
 before(async()=>{
-  child=spawn(process.execPath,["server.js"],{cwd:process.cwd(),env:{...process.env,PORT:String(port)},stdio:["ignore","pipe","pipe"]});
+  child=spawn(process.execPath,["server.js"],{cwd:process.cwd(),env:{...process.env,PORT:String(port),OFFICEAI_ALLOWED_ORIGINS:"https://officeai.vercel.app"},stdio:["ignore","pipe","pipe"]});
   let ready=false;
   for(let i=0;i<60;i++){
     if(child.exitCode!==null)throw Error("OfficeAI server exited before starting");
@@ -35,4 +35,15 @@ test("provider inventory keeps unsupported paid/API connectors disabled",async()
   const {providers}=await r.json();
   assert.equal(providers.find(p=>p.id==="openrouter").status,"needs_setup");
   assert.equal(providers.find(p=>p.id==="antigravity").status,"needs_setup");
+});
+
+test("configured Vercel origin receives CORS preflight permission",async()=>{
+  const r=await fetch(base+"/api/session",{method:"OPTIONS",headers:{Origin:"https://officeai.vercel.app","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"x-officeai-session","Access-Control-Request-Private-Network":"true"}});
+  assert.equal(r.status,204);
+  assert.equal(r.headers.get("access-control-allow-origin"),"https://officeai.vercel.app");
+  assert.equal(r.headers.get("access-control-allow-private-network"),"true");
+});
+test("unlisted browser origins are rejected",async()=>{
+  const r=await fetch(base+"/api/session",{headers:{Origin:"https://attacker.example"}});
+  assert.equal(r.status,403);
 });

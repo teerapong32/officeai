@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const state={session:"",providers:[],jobs:[],demo:JSON.parse(localStorage.getItem("officeai-demo")||"[]"),view:"office",poll:null};
+const state={session:"",apiBase:localStorage.getItem("officeai-bridge")||"http://127.0.0.1:4173",providers:[],jobs:[],demo:JSON.parse(localStorage.getItem("officeai-demo")||"[]"),view:"office",poll:null};
 const agents={
  writer:{name:"มะลิ",role:"นักเขียนและนักสร้างคอนเทนต์",emoji:"🐱",provider:"codex",description:"เขียนเอกสาร อีเมล บทความ แคปชัน และวางแผนคอนเทนต์"},
  dev:{name:"โค้ดดี้",role:"ผู้ช่วยนักพัฒนา",emoji:"🤖",provider:"codex",description:"ช่วยเขียนโปรแกรม อธิบายโค้ด ตรวจข้อผิดพลาด และออกแบบระบบ"},
@@ -8,7 +8,7 @@ const agents={
 const statusText={queued:"รอคิว",running:"กำลังทำงาน",done:"เสร็จแล้ว",needs_setup:"ต้องเข้าสู่ระบบ",error:"เกิดข้อผิดพลาด",cancelled:"ยกเลิกแล้ว",offline:"ไม่พบโปรแกรม"};
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function toast(t){const n=$("#toast");n.textContent=t;n.classList.add("show");setTimeout(()=>n.classList.remove("show"),3000)}
-async function api(path,options={}){const headers={...(options.headers||{})};if(options.method==="POST"){headers["Content-Type"]="application/json";headers["X-OfficeAI-Session"]=state.session}const r=await fetch(path,{...options,headers});const d=await r.json();if(!r.ok)throw Error(d.error||"เกิดข้อผิดพลาด");return d}
+async function api(path,options={}){const headers={...(options.headers||{})};if(options.method==="POST"){headers["Content-Type"]="application/json";headers["X-OfficeAI-Session"]=state.session}let r;try{r=await fetch(state.apiBase+path,{...options,headers,mode:"cors"})}catch(e){throw Error("เชื่อมต่อ Local Bridge ไม่สำเร็จ ตรวจ URL, เปิด OfficeAI บน Linux และตั้ง OFFICEAI_ALLOWED_ORIGINS ให้ตรงกับโดเมน Vercel")}let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"เกิดข้อผิดพลาดจาก Local Bridge");return d}
 function view(name){state.view=name;document.querySelectorAll(".view").forEach(x=>x.classList.toggle("hidden",x.id!=="view-"+name));document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));const titles={office:"ยินดีต้อนรับสู่ออฟฟิศของคุณ 👋",team:"ทีมผู้ช่วย AI",tasks:"งานทั้งหมด",history:"ประวัติการทำงาน"};$("#page-title").textContent=titles[name]||titles.office;if(name==="team")renderProviders();if(name==="tasks")renderJobs("#task-list");if(name==="history")renderJobs("#history-list")}
 document.querySelectorAll("[data-view]").forEach(n=>n.addEventListener("click",()=>view(n.dataset.view)));
 function provider(id){return state.providers.find(p=>p.id===id)}
@@ -25,6 +25,8 @@ document.querySelectorAll("[data-agent]").forEach(n=>n.addEventListener("click",
 $("#close-dialog").addEventListener("click",()=>$("#detail-dialog").close());
 async function checkProviders(){const b=$("#refresh-providers");if(b)b.textContent="กำลังตรวจสอบ…";try{const d=await api("/api/providers");state.providers=d.providers||[];renderProviders();for(const [id,a] of Object.entries(agents)){const p=provider(a.provider),n=$("#status-"+id);if(n)n.textContent=p?.status==="ready"?"พร้อมใช้งาน":p?.status==="offline"?"ไม่พบ CLI":"ต้องตั้งค่า"}updateConnection()}catch(e){toast("ตรวจสอบตัวเชื่อมไม่สำเร็จ: "+e.message)}finally{if(b)b.textContent="↻ ตรวจสอบอีกครั้ง"}}
 $("#refresh-providers").addEventListener("click",checkProviders);
+$("#bridge-url").value=state.apiBase;
+$("#bridge-connect").addEventListener("click",async()=>{const raw=$("#bridge-url").value.trim();let parsed;try{parsed=new URL(raw);if(!["http:","https:"].includes(parsed.protocol)||parsed.username||parsed.password)throw Error()}catch{toast("กรุณาระบุ URL ของ Local Bridge ให้ถูกต้อง");return}state.apiBase=parsed.origin;localStorage.setItem("officeai-bridge",state.apiBase);state.session="";const b=$("#bridge-connect");b.disabled=true;b.textContent="กำลังเชื่อมต่อ…";try{const s=await api("/api/session");state.session=s.session;await checkProviders();await refreshJobs();toast("เชื่อมต่อ Local Bridge แล้ว")}catch(e){state.session="";toast(e.message)}finally{b.disabled=false;b.textContent="เชื่อมต่อเครื่อง"}});
 $("#provider").addEventListener("change",updateConnection);
 $("#demo-mode").addEventListener("change",updateConnection);
 $("#allow-writes").addEventListener("change",()=>{$("#workspace-wrap").classList.toggle("hidden",!$("#allow-writes").checked);if(!$("#allow-writes").checked)$("#confirm-write").checked=false});
