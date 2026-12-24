@@ -38,9 +38,9 @@ test("provider inventory keeps unsupported paid/API connectors disabled",async()
 });
 
 test("configured Vercel origin receives CORS preflight permission",async()=>{
-  const r=await fetch(base+"/api/session",{method:"OPTIONS",headers:{Origin:"https://officeai.vercel.app","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"x-officeai-session"}});
+  const r=await fetch(base+"/api/session",{method:"OPTIONS",headers:{Origin:"https://officeai.vercel.app","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"x-officeai-session","Access-Control-Request-Private-Network":"true"}});
   assert.equal(r.status,204);
-  assert.equal(r.headers.get("access-control-allow-origin"),"https://officeai.vercel.app");
+  assert.equal(r.headers.get("access-control-allow-origin"),"https://officeai.vercel.app");\n  assert.equal(r.headers.get("access-control-allow-private-network"),"true");
 });
 test("unlisted browser origins are rejected",async()=>{
   const r=await fetch(base+"/api/session",{headers:{Origin:"https://attacker.example"}});
