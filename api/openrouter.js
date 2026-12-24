@@ -25,7 +25,7 @@ export default async function handler(req, res) {
   if (!/^sk-or-v1-[A-Za-z0-9_-]{20,}$/.test(key) || key.length > 300) {
     return res.status(400).json({ error: "รูปแบบ OpenRouter API Key ไม่ถูกต้อง" });
   }
-  if (!/^[a-zA-Z0-9._/-]{3,120}$/.test(model)) {
+  if (!/^[a-zA-Z0-9._:/-]{3,160}$/.test(model)) {
     return res.status(400).json({ error: "ชื่อโมเดลไม่ถูกต้อง" });
   }
   if (!prompt || prompt.length > 16000) {
