@@ -29,13 +29,25 @@ async function geminiWorkspaceCheck(cwd){
   for(const file of [join(homedir(),".gemini",".env"),join(homedir(),".env"),join(cwd,".gemini",".env")]){try{await access(file);return "พบไฟล์ environment ที่ Gemini CLI อาจโหลดตัวแปร API จึงปิดการเรียก Gemini เพื่อป้องกันค่าใช้จ่ายที่ไม่ตั้งใจ"}catch{}}
   return "";
 }
+async function geminiWorkspaceCheck(cwd){
+ let dir=resolve(cwd),home=resolve(homedir()),foundAuth="";
+ while(true){
+  const settings=join(dir,".gemini","settings.json");
+  try{const cfg=JSON.parse(await readFile(settings,"utf8"));const selected=cfg.security?.auth?.selectedType||cfg.selectedAuthType;if(selected&&selected!=="oauth-personal")return "พบการตั้งค่า Gemini แบบ API Key หรือ Vertex AI ในโฟลเดอร์งาน OfficeAI จะไม่ใช้ตัวเชื่อมนี้"}catch{}
+  try{await access(join(dir,".gemini",".env"));return "พบไฟล์ .gemini/.env ที่ Gemini CLI อาจโหลดตัวแปร API จึงหยุดเพื่อป้องกันค่าใช้จ่ายที่ไม่ตั้งใจ"}catch{}
+  if(dir===home||dir==="/")break;
+  const parent=dirname(dir);if(parent===dir)break;dir=parent;
+ }
+ for(const file of [join(home,".gemini",".env"),join(home,".env")]){try{await access(file);return "พบไฟล์ environment ใน Home ที่ Gemini CLI อาจโหลด API Key จึงหยุดเพื่อป้องกันค่าใช้จ่ายที่ไม่ตั้งใจ"}catch{}}
+ return foundAuth;
+}
 async function providers(){const [c,g]=await Promise.all([codexStatus(),geminiStatus()]);return [c,g,{...INFO.antigravity,status:"needs_setup",installed:false,detail:INFO.antigravity.hint},{...INFO.openrouter,status:"needs_setup",installed:false,detail:INFO.openrouter.hint}]}
 async function save(){await mkdir(DATA,{recursive:true,mode:0o700});const data=[...jobs.values()].sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(({child,...x})=>x),tmp=HISTORY+"."+randomUUID();await writeFile(tmp,JSON.stringify(data,null,2),{mode:0o600});await rename(tmp,HISTORY)}
 const pub=j=>{const {child,...x}=j;return x};
 async function workspace(p){if(typeof p!=="string"||!p.startsWith("/"))throw Error("กรุณาระบุ path โฟลเดอร์แบบเต็ม");const real=await realpath(p),s=await stat(real);if(!s.isDirectory())throw Error("ตำแหน่งนี้ไม่ใช่โฟลเดอร์");if(real==="/"||real===homedir())throw Error("เลือกโฟลเดอร์ย่อย ไม่เลือกทั้งระบบหรือ Home");return real}
 function codexText(raw){const texts=[];for(const line of raw.split(/\r?\n/)){try{const e=JSON.parse(line);if(e.type==="item.completed"&&e.item?.type==="agent_message"&&e.item.text)texts.push(e.item.text);if(e.type==="turn.failed")return ""}catch{}}return texts.join("\n\n").trim()||raw.trim()}
 async function execute(j){active=j.id;j.status="running";j.startedAt=Date.now();j.updatedAt=Date.now();await save();const ps=await providers(),p=ps.find(x=>x.id===j.provider);if(p?.status!=="ready"){j.status=p?.status||"needs_setup";j.error=p?.detail||"ผู้ช่วยไม่พร้อม";j.finishedAt=Date.now();active=null;await save();return}
-let cwd=ROOT;try{if(j.allowWrites)cwd=await workspace(j.workspacePath)}catch(e){j.status="error";j.error=e.message;j.finishedAt=Date.now();active=null;await save();return}if(j.provider==="gemini"){const warning=await geminiWorkspaceCheck(cwd);if(warning){j.status="needs_setup";j.error=warning;j.finishedAt=Date.now();active=null;await save();return}}
+let cwd=ROOT;try{if(j.allowWrites)cwd=await workspace(j.workspacePath)}catch(e){j.status="error";j.error=e.message;j.finishedAt=Date.now();active=null;await save();return}if(j.provider==="gemini"){const warning=await geminiWorkspaceCheck(cwd);if(warning){j.status="needs_setup";j.error=warning;j.finishedAt=Date.now();active=null;await save();return}}if(j.provider==="gemini"){const warning=await geminiWorkspaceCheck(cwd);if(warning){j.status="needs_setup";j.error=warning;j.finishedAt=Date.now();active=null;await save();return}}
 const prefix=[j.allowWrites?"ผู้ใช้ยืนยันให้แก้ไขไฟล์ภายในโฟลเดอร์ที่กำหนดเท่านั้น ห้ามแตะไฟล์นอกโฟลเดอร์ ห้ามเข้าถึงข้อมูลลับ และห้ามติดตั้งแพ็กเกจหรือเปลี่ยนแปลงระบบโดยไม่ได้รับคำสั่งชัดเจน":"โหมดอ่านอย่างเดียว ห้ามแก้ไข สร้าง หรือลบไฟล์ และห้ามเปลี่ยนแปลงระบบ",j.prompt].join(String.fromCharCode(10).repeat(2));
 let args,input=null;
 if(j.provider==="codex"){args=["exec","--json","--sandbox",j.allowWrites?"workspace-write":"read-only","--ask-for-approval","never","--cd",cwd,"-"];input=prefix}else args=["--ignore-env","--prompt",prefix,"--output-format","json"];
