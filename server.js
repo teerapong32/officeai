@@ -1,99 +1,50 @@
 import http from "node:http";
-import { spawn } from "node:child_process";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { randomUUID, timingSafeEqual } from "node:crypto";
-
-const ROOT = dirname(fileURLToPath(import.meta.url));
-const PUBLIC = join(ROOT, "public");
-const DATA = join(ROOT, ".data");
-const HOST = "127.0.0.1";
-const PORT = Number(process.env.PORT || 4173);
-const SESSION = randomUUID();
-const jobs = new Map();
-const MAX_BODY = 64 * 1024;
-const PROVIDERS = [
-  { id: "codex", name: "ChatGPT / Codex", bin: "codex", args: ["--version"], hint: "ตรวจพบ CLI เท่านั้น ยังต้องยืนยันการลงชื่อเข้าใช้ด้วยบัญชี ChatGPT" },
-  { id: "gemini", name: "Google Gemini CLI", bin: "gemini", args: ["--version"], hint: "ตรวจพบ CLI เท่านั้น ยังต้องยืนยันการลงชื่อเข้าใช้ด้วยบัญชี Google" },
-  { id: "antigravity", name: "Antigravity", bin: null, args: [], hint: "ยังไม่ยืนยัน CLI ที่รองรับ — ใช้แอป Antigravity โดยตรง" },
-  { id: "openrouter", name: "OpenRouter", bin: null, args: [], hint: "ยังไม่เชื่อมต่อ: ต้องตั้งค่า API แยกและอาจมีค่าใช้จ่าย จึงไม่เปิดใช้อัตโนมัติ" }
-];
-
-function safeEqual(a, b) {
-  const aa = Buffer.from(String(a || ""));
-  const bb = Buffer.from(String(b || ""));
-  return aa.length === bb.length && timingSafeEqual(aa, bb);
-}
-function send(res, status, data, type = "application/json; charset=utf-8") {
-  res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
-  res.end(type.startsWith("application/json") ? JSON.stringify(data) : data);
-}
-async function body(req) {
-  let raw = "";
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > MAX_BODY) throw new Error("คำขอมีขนาดใหญ่เกินไป");
-  }
-  return raw ? JSON.parse(raw) : {};
-}
-async function findExecutable(bin) {
-  for (const dir of (process.env.PATH || "").split(":")) {
-    if (!dir) continue;
-    const candidate = join(dir, bin);
-    try { await access(candidate, constants.X_OK); return candidate; } catch {}
-  }
-  return null;
-}
-function runVersion(executable, args) {
-  return new Promise(resolve => {
-    let settled = false;
-    const done = value => { if (!settled) { settled = true; resolve(value); } };
-    const child = spawn(executable, args, { cwd: ROOT, env: { PATH: process.env.PATH || "", HOME: process.env.HOME || "" }, stdio: ["ignore", "pipe", "ignore"], timeout: 2500, shell: false });
-    let output = "";
-    child.stdout.on("data", d => { output += d.toString(); if (output.length > 1000) output = output.slice(0, 1000); });
-    child.on("close", code => done({ installed: code === 0, version: code === 0 ? output.trim().slice(0, 100) || "ติดตั้งแล้ว" : "ตรวจสอบเวอร์ชันไม่สำเร็จ" }));
-    child.on("error", () => done({ installed: false, version: null }));
-  });
-}
-async function providerStatus() {
-  return Promise.all(PROVIDERS.map(async p => {
-    if (!p.bin) return { id:p.id, name:p.name, hint:p.hint, status:"needs_setup", installed:false };
-    const executable = await findExecutable(p.bin);
-    if (!executable) return { id:p.id, name:p.name, hint:p.hint, status:"offline", installed:false };
-    const result = await runVersion(executable, p.args);
-    return { id:p.id, name:p.name, hint:p.hint, ...result, executable, status:result.installed?"detected":"offline" };
-  }));
-}
-async function loadHistory() {
-  try { return JSON.parse(await readFile(join(DATA, "history.json"), "utf8")); } catch { return []; }
-}
-const server = http.createServer(async (req, res) => {
-  const origin = req.headers.origin;
-  if (origin && !origin.startsWith("http://127.0.0.1:") && !origin.startsWith("http://localhost:")) return send(res, 403, { error:"origin ไม่ได้รับอนุญาต" });
-  if (req.method === "OPTIONS") { res.writeHead(204, { "Access-Control-Allow-Methods":"GET,POST", "Access-Control-Allow-Headers":"Content-Type,X-OfficeAI-Session" }); return res.end(); }
-  const url = new URL(req.url, `http://${HOST}:${PORT}`);
-  try {
-    if (url.pathname.startsWith("/api/") && req.method === "POST" && !safeEqual(req.headers["x-officeai-session"], SESSION)) return send(res, 403, { error:"session ไม่ถูกต้อง กรุณารีเฟรชหน้า" });
-    if (url.pathname === "/api/session") return send(res, 200, { session:SESSION });
-    if (url.pathname === "/api/providers") return send(res, 200, { providers:await providerStatus() });
-    if (url.pathname === "/api/history") return send(res, 200, { history:await loadHistory() });
-    if (url.pathname === "/api/jobs" && req.method === "POST") {
-      const input = await body(req);
-      const prompt = String(input.prompt || "").trim();
-      if (!prompt || prompt.length > 12000) return send(res, 400, { error:"กรุณาระบุงานไม่เกิน 12,000 ตัวอักษร" });
-      return send(res, 501, { error:"ตัวเชื่อมสำหรับสั่งงานจริงยังอยู่ระหว่างพัฒนา ไม่มีการส่งงานหรือเรียกเก็บค่าใช้จ่าย", provider:String(input.provider || "") });
-    }
-    if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs:[...jobs.values()] });
-    if (url.pathname.startsWith("/api/")) return send(res, 404, { error:"ไม่พบ API" });
-    const requested = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
-    const path = resolve(PUBLIC, requested);
-    if (!path.startsWith(PUBLIC + "/")) return send(res, 403, "Forbidden", "text/plain");
-    try { await access(path, constants.R_OK); } catch { return send(res, 404, "Not found", "text/plain"); }
-    const ext = path.split(".").pop();
-    const types = { html:"text/html; charset=utf-8", css:"text/css; charset=utf-8", js:"text/javascript; charset=utf-8", svg:"image/svg+xml" };
-    send(res, 200, await readFile(path), types[ext] || "application/octet-stream");
-  } catch (error) { send(res, 500, { error:error.message || "เกิดข้อผิดพลาด" }); }
-});
-server.listen(PORT, HOST, () => console.log(`OfficeAI running at http://${HOST}:${PORT}`));
+import {spawn} from "node:child_process";
+import {access,mkdir,readFile,realpath,rename,stat,writeFile} from "node:fs/promises";
+import {constants} from "node:fs";
+import {dirname,extname,join,resolve,sep} from "node:path";
+import {homedir} from "node:os";
+import {fileURLToPath} from "node:url";
+import {randomUUID,timingSafeEqual} from "node:crypto";
+const ROOT=dirname(fileURLToPath(import.meta.url)),PUBLIC=join(ROOT,"public"),DATA=join(ROOT,".data"),HISTORY=join(DATA,"history.json");
+const HOST="127.0.0.1",PORT=Number(process.env.PORT||4173),SESSION=randomUUID(),MAX_BODY=65536,MAX_PROMPT=12000,TIMEOUT=300000;
+const jobs=new Map();let active=null;
+const INFO={
+ codex:{id:"codex",name:"ChatGPT / Codex",hint:"Codex CLI ที่เข้าสู่ระบบด้วยบัญชี ChatGPT เท่านั้น"},
+ gemini:{id:"gemini",name:"Google Gemini",hint:"Gemini CLI ที่เข้าสู่ระบบด้วย Google OAuth เท่านั้น"},
+ antigravity:{id:"antigravity",name:"Antigravity",hint:"ยังไม่มีช่องทาง CLI ที่ยืนยันว่ารองรับการสั่งงานจาก OfficeAI"},
+ openrouter:{id:"openrouter",name:"OpenRouter",hint:"ปิดไว้ เพราะเป็น API แยกและอาจมีค่าใช้จ่าย"}
+};
+const equal=(a,b)=>{const x=Buffer.from(String(a||"")),y=Buffer.from(String(b||""));return x.length===y.length&&timingSafeEqual(x,y)};
+function send(res,status,data,type="application/json; charset=utf-8"){res.writeHead(status,{"Content-Type":type,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"});res.end(type.startsWith("application/json")?JSON.stringify(data):data)}
+async function body(req){let raw="";for await(const c of req){raw+=c;if(raw.length>MAX_BODY)throw Error("คำขอมีขนาดใหญ่เกินไป")}try{return raw?JSON.parse(raw):{}}catch{throw Error("ข้อมูลไม่ถูกต้อง")}}
+function cleanEnv(){const e={...process.env};for(const k of Object.keys(e))if(/^(OPENAI_API_KEY|OPENAI_BASE_URL|OPENAI_API_BASE|CODEX_ACCESS_TOKEN|GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_USE_VERTEXAI|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)$/i.test(k))delete e[k];return e}
+async function findBin(bin){const dirs=[...(process.env.PATH||"").split(":"),join(homedir(),".local/bin"),join(homedir(),".npm-global/bin"),join(homedir(),".bun/bin"),join(homedir(),".cargo/bin"),"/usr/local/bin","/usr/bin","/bin"];for(const d of new Set(dirs)){if(!d)continue;const p=join(d,bin);try{await access(p,constants.X_OK);return p}catch{}}return null}
+function run(exe,args,{cwd=ROOT,timeout=5000,input=null}={}){return new Promise(resolveRun=>{let out="",err="",done=false,timedOut=false,child;const finish=x=>{if(done)return;done=true;clearTimeout(timer);resolveRun({...x,stdout:out,stderr:err,timedOut})};try{child=spawn(exe,args,{cwd,env:cleanEnv(),stdio:[input===null?"ignore":"pipe","pipe","pipe"],shell:false,detached:true})}catch(e){return finish({code:-1,error:e.message})}child.stdout.on("data",d=>{out=(out+d).slice(-300000)});child.stderr.on("data",d=>{err=(err+d).slice(-30000)});const timer=setTimeout(()=>{timedOut=true;try{process.kill(-child.pid,"SIGTERM")}catch{};setTimeout(()=>{try{process.kill(-child.pid,"SIGKILL")}catch{}},1000).unref()},timeout);child.on("error",e=>finish({code:-1,error:e.message}));child.on("close",code=>finish({code:code??-1}));if(input!==null)child.stdin.end(input)})}
+async function codexStatus(){const b=INFO.codex,exe=await findBin("codex");if(!exe)return {...b,status:"offline",installed:false,detail:"ไม่พบ Codex CLI"};const v=await run(exe,["--version"]);if(v.code!==0)return {...b,status:"offline",installed:true,detail:"ตรวจสอบ Codex CLI ไม่สำเร็จ"};const a=await run(exe,["login","status"]),s=a.stdout+" "+a.stderr;if(a.code===0&&/chatgpt/i.test(s)&&!/api.?key/i.test(s))return {...b,status:"ready",installed:true,executable:exe,version:v.stdout.trim().slice(0,80),detail:"เข้าสู่ระบบด้วยบัญชี ChatGPT"};return {...b,status:"needs_setup",installed:true,executable:exe,version:v.stdout.trim().slice(0,80),detail:/api.?key/i.test(s)?"พบการเข้าสู่ระบบแบบ API Key ซึ่ง OfficeAI จะไม่ใช้":"ยังยืนยันบัญชี ChatGPT ไม่ได้ กรุณาใช้คำสั่ง codex login แล้วเลือก Sign in with ChatGPT"}}
+async function geminiStatus(){const b=INFO.gemini,exe=await findBin("gemini");if(!exe)return {...b,status:"offline",installed:false,detail:"ไม่พบ Gemini CLI"};const v=await run(exe,["--version"]);if(v.code!==0)return {...b,status:"offline",installed:true,detail:"ตรวจสอบ Gemini CLI ไม่สำเร็จ"};let auth="";try{const s=JSON.parse(await readFile(join(homedir(),".gemini","settings.json"),"utf8"));auth=String(s.security?.auth?.selectedType||s.selectedAuthType||"")}catch{}if(auth==="oauth-personal")return {...b,status:"ready",installed:true,executable:exe,version:v.stdout.trim().slice(0,80),detail:"ตั้งค่า Google OAuth แล้ว"};return {...b,status:"needs_setup",installed:true,executable:exe,version:v.stdout.trim().slice(0,80),detail:auth?"ไม่ใช่ Google OAuth ส่วนบุคคล OfficeAI จะไม่ใช้ API Key หรือ Vertex AI":"ยังไม่ยืนยัน Google OAuth เปิด Gemini CLI แล้วเลือก Sign in with Google"}}
+async function providers(){const [c,g]=await Promise.all([codexStatus(),geminiStatus()]);return [c,g,{...INFO.antigravity,status:"needs_setup",installed:false,detail:INFO.antigravity.hint},{...INFO.openrouter,status:"needs_setup",installed:false,detail:INFO.openrouter.hint}]}
+async function save(){await mkdir(DATA,{recursive:true,mode:0o700});const data=[...jobs.values()].sort((a,b)=>b.createdAt-a.createdAt).slice(0,100).map(({child,...x})=>x),tmp=HISTORY+"."+randomUUID();await writeFile(tmp,JSON.stringify(data,null,2),{mode:0o600});await rename(tmp,HISTORY)}
+const pub=j=>{const {child,...x}=j;return x};
+async function workspace(p){if(typeof p!=="string"||!p.startsWith("/"))throw Error("กรุณาระบุ path โฟลเดอร์แบบเต็ม");const real=await realpath(p),s=await stat(real);if(!s.isDirectory())throw Error("ตำแหน่งนี้ไม่ใช่โฟลเดอร์");if(real==="/"||real===homedir())throw Error("เลือกโฟลเดอร์ย่อย ไม่เลือกทั้งระบบหรือ Home");return real}
+function codexText(raw){const texts=[];for(const line of raw.split(/\r?\n/)){try{const e=JSON.parse(line);if(e.type==="item.completed"&&e.item?.type==="agent_message"&&e.item.text)texts.push(e.item.text);if(e.type==="turn.failed")return ""}catch{}}return texts.join("\n\n").trim()||raw.trim()}
+async function execute(j){active=j.id;j.status="running";j.startedAt=Date.now();j.updatedAt=Date.now();await save();const ps=await providers(),p=ps.find(x=>x.id===j.provider);if(p?.status!=="ready"){j.status=p?.status||"needs_setup";j.error=p?.detail||"ผู้ช่วยไม่พร้อม";j.finishedAt=Date.now();active=null;await save();return}
+let cwd=ROOT;try{if(j.allowWrites)cwd=await workspace(j.workspacePath)}catch(e){j.status="error";j.error=e.message;j.finishedAt=Date.now();active=null;await save();return}
+let args;if(j.provider==="codex")args=["exec","--json","--sandbox",j.allowWrites?"workspace-write":"read-only","--ask-for-approval","never","--cd",cwd,"-"];else args=["--prompt","-","--output-format","json"];
+const prefix=j.allowWrites?"ผู้ใช้ยืนยันให้แก้ไขไฟล์ภายในโฟลเดอร์ที่กำหนดเท่านั้น ห้ามแตะไฟล์นอกโฟลเดอร์ ห้ามเข้าถึงข้อมูลลับ และห้ามติดตั้งแพ็กเกจหรือเปลี่ยนแปลงระบบโดยไม่ได้รับคำสั่งชัดเจน\n\n":"โหมดอ่านอย่างเดียว ห้ามแก้ไข สร้าง หรือลบไฟล์ และห้ามเปลี่ยนแปลงระบบ\n\n";
+const r=await run(p.executable,args,{cwd,timeout:TIMEOUT,input:prefix+j.prompt});delete j.child;
+if(j.cancelRequested)j.status="cancelled";else if(r.timedOut){j.status="error";j.error="หมดเวลา 5 นาทีและหยุดการทำงานแล้ว"}else if(r.code!==0){const detail=(r.stderr||r.stdout||r.error||"").trim();j.status=/auth|login|sign.?in|credential|unauthorized/i.test(detail)?"needs_setup":"error";j.error=detail.slice(-2500)||"AI ทำงานไม่สำเร็จ"}else{let answer;if(j.provider==="codex")answer=codexText(r.stdout);else{try{const x=JSON.parse(r.stdout);answer=x.response||x.result||x.message||""}catch{answer=r.stdout.trim()}}j.answer=String(answer||"").trim();j.status=j.answer?"done":"error";if(!j.answer)j.error="AI ไม่ได้ส่งคำตอบกลับมา"}
+j.finishedAt=Date.now();j.updatedAt=Date.now();active=null;await save()}
+async function recover(){try{const old=JSON.parse(await readFile(HISTORY,"utf8"));for(const j of old.slice(0,100)){if(["queued","running"].includes(j.status)){j.status="error";j.error="OfficeAI ปิดระหว่างทำงาน งานไม่ได้ทำงานต่ออัตโนมัติ";j.finishedAt=Date.now()}jobs.set(j.id,j)}await save()}catch{}}
+const server=http.createServer(async(req,res)=>{const h=req.headers.host;if(h!==HOST+":"+PORT&&h!=="localhost:"+PORT)return send(res,403,{error:"Host ไม่ได้รับอนุญาต"});const o=req.headers.origin;if(o&&o!=="http://"+HOST+":"+PORT&&o!=="http://localhost:"+PORT)return send(res,403,{error:"Origin ไม่ได้รับอนุญาต"});const u=new URL(req.url,"http://"+HOST+":"+PORT);try{
+if(u.pathname.startsWith("/api/")&&req.method==="POST"&&!equal(req.headers["x-officeai-session"],SESSION))return send(res,403,{error:"session ไม่ถูกต้อง กรุณารีเฟรช"});
+if(u.pathname==="/api/session")return send(res,200,{session:SESSION});
+if(u.pathname==="/api/providers")return send(res,200,{providers:await providers()});
+if(u.pathname==="/api/history"||u.pathname==="/api/jobs"&&req.method==="GET")return send(res,200,{history:[...jobs.values()].sort((a,b)=>b.createdAt-a.createdAt).map(pub),jobs:[...jobs.values()].sort((a,b)=>b.createdAt-a.createdAt).map(pub)});
+if(u.pathname==="/api/jobs"&&req.method==="POST"){if(active)return send(res,409,{error:"มีงานกำลังทำอยู่ กรุณารอหรือหยุดงานปัจจุบัน"});const x=await body(req),prompt=String(x.prompt||"").trim(),provider=String(x.provider||"");if(!prompt||prompt.length>MAX_PROMPT)return send(res,400,{error:"กรุณาระบุงานไม่เกิน 12,000 ตัวอักษร"});if(!["codex","gemini"].includes(provider))return send(res,400,{error:"ยังไม่มีตัวเชื่อมที่รองรับ"});const p=(await providers()).find(v=>v.id===provider);if(p.status!=="ready")return send(res,409,{error:p.detail,status:p.status});const allowWrites=x.allowWrites===true;let workspacePath="";if(allowWrites){if(x.confirmWrite!==true)return send(res,400,{error:"ต้องยืนยันสิทธิ์แก้ไขไฟล์"});try{workspacePath=await workspace(String(x.workspacePath||""))}catch(e){return send(res,400,{error:e.message})}}
+const j={id:randomUUID(),provider,prompt,allowWrites,workspacePath,status:"queued",createdAt:Date.now(),updatedAt:Date.now(),answer:"",error:"",cancelRequested:false};jobs.set(j.id,j);await save();execute(j).catch(async e=>{j.status="error";j.error=e.message;active=null;delete j.child;await save()});return send(res,202,{job:pub(j)})}
+const m=u.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)(?:\/(cancel))?$/);if(m){const j=jobs.get(m[1]);if(!j)return send(res,404,{error:"ไม่พบงาน"});if(m[2]==="cancel"&&req.method==="POST"){if(!["queued","running"].includes(j.status))return send(res,409,{error:"งานสิ้นสุดแล้ว"});j.cancelRequested=true;return send(res,200,{job:pub(j)})}if(req.method==="GET")return send(res,200,{job:pub(j)})}
+if(u.pathname.startsWith("/api/"))return send(res,404,{error:"ไม่พบ API"});
+const name=u.pathname==="/"?"index.html":decodeURIComponent(u.pathname).replace(/^\/+/, ""),file=resolve(PUBLIC,name);if(file!==PUBLIC&&!file.startsWith(PUBLIC+sep))return send(res,403,"Forbidden","text/plain");try{await access(file,constants.R_OK)}catch{return send(res,404,"Not found","text/plain")}const types={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8"};return send(res,200,await readFile(file),types[extname(file)]||"application/octet-stream")
+}catch(e){return send(res,500,{error:e.message||"เกิดข้อผิดพลาด"})}});
+await recover();server.listen(PORT,HOST,()=>console.log("OfficeAI: http://"+HOST+":"+PORT));
