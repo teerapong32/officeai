@@ -7,7 +7,8 @@ import {homedir} from "node:os";
 import {fileURLToPath} from "node:url";
 import {randomUUID,timingSafeEqual} from "node:crypto";
 const ROOT=dirname(fileURLToPath(import.meta.url)),PUBLIC=join(ROOT,"public"),DATA=join(ROOT,".data"),HISTORY=join(DATA,"history.json");
-const HOST="127.0.0.1",PORT=Number(process.env.PORT||4173),SESSION=randomUUID(),MAX_BODY=65536,MAX_PROMPT=12000,TIMEOUT=300000;\nconst ALLOWED_ORIGINS=new Set((process.env.OFFICEAI_ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean));
+const HOST="127.0.0.1",PORT=Number(process.env.PORT||4173),SESSION=randomUUID(),MAX_BODY=65536,MAX_PROMPT=12000,TIMEOUT=300000;
+const ALLOWED_ORIGINS=new Set((process.env.OFFICEAI_ALLOWED_ORIGINS||"").split(",").map(x=>x.trim()).filter(Boolean));
 const jobs=new Map();let active=null;
 const INFO={
  codex:{id:"codex",name:"ChatGPT / Codex",hint:"Codex CLI ที่เข้าสู่ระบบด้วยบัญชี ChatGPT เท่านั้น"},
